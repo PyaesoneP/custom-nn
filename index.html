@@ -1,286 +1,195 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>CAT / NOT CAT — Neural Classifier</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
-    <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --black: #0a0a0a; --white: #fafafa; --red: #ff3b30;
-            --gray-900: #1a1a1a; --gray-800: #2a2a2a; --gray-700: #3a3a3a;
-            --gray-600: #555; --gray-400: #999; --gray-200: #ddd; --gray-100: #f0f0f0;
-            --mono: 'JetBrains Mono', 'Courier New', monospace;
-            --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            --border-width: 3px;
-            --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-            --transition-base: 300ms cubic-bezier(0.4, 0, 0.2, 1);
-            --transition-slow: 600ms cubic-bezier(0.16, 1, 0.3, 1);
-            --noise-opacity: 0.03;
-        }
-        .preloader { position: fixed; inset: 0; z-index: 9999; background: var(--black); display: flex; align-items: center; justify-content: center; transition: opacity var(--transition-slow), visibility var(--transition-slow); will-change: opacity; }
-        .preloader.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-        .preloader__content { display: flex; flex-direction: column; align-items: center; gap: 24px; }
-        .preloader__label { font-family: var(--mono); font-size: clamp(10px, 1.5vw, 12px); color: var(--gray-600); letter-spacing: 4px; text-transform: uppercase; }
-        .preloader__bar-track { width: clamp(200px, 40vw, 320px); height: 4px; background: var(--gray-800); position: relative; overflow: hidden; }
-        .preloader__bar-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0%; background: var(--white); transition: width 100ms linear; }
-        .preloader__percent { font-family: var(--mono); font-size: clamp(14px, 2vw, 18px); color: var(--gray-400); font-weight: 500; }
-        html { scroll-behavior: smooth; }
-        body { font-family: var(--sans); background: var(--black); color: var(--white); min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center; padding: clamp(12px, 2vw, 28px); position: relative; overflow-x: hidden; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-        body::after { content: ''; position: fixed; inset: 0; z-index: 9998; pointer-events: none; opacity: var(--noise-opacity); background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E"); background-repeat: repeat; background-size: 256px 256px; }
-        .bg-grid { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,0.02) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.02) 1px, transparent 1px); background-size: 64px 64px; }
-        .app { width: 100%; max-width: 960px; position: relative; z-index: 1; animation: cardEnter 0.8s var(--transition-slow) both; animation-play-state: paused; }
-        .app.visible { animation-play-state: running; }
-        @keyframes cardEnter { from { opacity: 0; transform: translateY(40px); } to { opacity: 1; transform: translateY(0); } }
-        .card { background: var(--gray-900); border: var(--border-width) solid var(--gray-700); padding: clamp(32px, 4vw, 56px); position: relative; }
-        .card::before { content: ''; position: absolute; top: -1px; left: -1px; width: 24px; height: 24px; border-top: var(--border-width) solid var(--red); border-left: var(--border-width) solid var(--red); }
-        .card::after { content: ''; position: absolute; bottom: -1px; right: -1px; width: 24px; height: 24px; border-bottom: var(--border-width) solid var(--red); border-right: var(--border-width) solid var(--red); }
-        .header { margin-bottom: clamp(28px, 3vw, 44px); border-bottom: 2px solid var(--gray-800); padding-bottom: clamp(16px, 2vw, 28px); }
-        .header__eyebrow { font-family: var(--mono); font-size: clamp(9px, 1.2vw, 11px); letter-spacing: 5px; text-transform: uppercase; color: var(--red); margin-bottom: 16px; font-weight: 500; }
-        .header__title { font-family: var(--sans); font-size: clamp(3rem, 6vw, 6rem); font-weight: 900; line-height: 0.85; letter-spacing: -0.03em; text-transform: uppercase; color: var(--white); }
-        .header__title .char { display: inline-block; opacity: 0; transform: translateY(20px); animation: charReveal 0.5s var(--transition-slow) forwards; }
-        @keyframes charReveal { to { opacity: 1; transform: translateY(0); } }
-        .header__subtitle { font-family: var(--mono); font-size: clamp(11px, 1.4vw, 13px); color: var(--gray-400); margin-top: 12px; letter-spacing: 1px; opacity: 0; animation: fadeSlideUp 0.6s 0.3s var(--transition-slow) forwards; }
-        @keyframes fadeSlideUp { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
-        .content-grid { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(20px, 3vw, 32px); align-items: start; }
-        @media (max-width: 700px) { .content-grid { grid-template-columns: 1fr; } }
-        .upload-zone { border: 3px dashed var(--gray-600); padding: clamp(40px, 5vw, 64px) clamp(20px, 3vw, 40px); cursor: pointer; transition: border-color var(--transition-base), background var(--transition-base); position: relative; margin-bottom: 24px; text-align: center; will-change: transform; }
-        .upload-zone:hover { border-color: var(--white); background: rgba(255,255,255,0.02); }
-        .upload-zone.dragover { border-color: var(--red); border-style: solid; background: rgba(255,59,48,0.05); transform: scale(1.01); }
-        .upload-zone__icon { font-size: clamp(40px, 8vw, 56px); margin-bottom: 16px; display: block; transition: transform var(--transition-base); }
-        .upload-zone:hover .upload-zone__icon { transform: translateY(-4px); }
-        .upload-zone__text { font-family: var(--mono); font-size: clamp(12px, 1.5vw, 14px); color: var(--gray-400); letter-spacing: 0.5px; }
-        .upload-zone__text strong { color: var(--white); font-weight: 600; text-decoration: underline; text-decoration-color: var(--red); text-underline-offset: 4px; }
-        .upload-zone__hint { font-family: var(--mono); font-size: 10px; color: var(--gray-600); margin-top: 12px; letter-spacing: 2px; text-transform: uppercase; }
-        #file-input { display: none; }
-        .preview { display: none; margin-bottom: 24px; border: var(--border-width) solid var(--gray-700); position: relative; overflow: hidden; }
-        .preview.visible { display: block; animation: fadeSlideUp 0.4s var(--transition-base); }
-        .preview__image { width: 100%; max-height: 280px; object-fit: contain; background: var(--black); display: block; }
-        .preview__label { font-family: var(--mono); font-size: 11px; color: var(--gray-400); padding: 12px 16px; background: var(--gray-800); border-top: 2px solid var(--gray-700); letter-spacing: 1px; }
-        .preview__label::before { content: 'FILE: '; color: var(--gray-600); }
-        .btn { display: block; width: 100%; font-family: var(--mono); font-size: clamp(13px, 1.6vw, 15px); font-weight: 700; letter-spacing: 3px; text-transform: uppercase; padding: clamp(16px, 2.5vw, 20px) clamp(24px, 4vw, 40px); cursor: pointer; border: var(--border-width) solid var(--white); background: transparent; color: var(--white); position: relative; transition: background var(--transition-fast), color var(--transition-fast); will-change: transform; outline: none; }
-        .btn::before { content: ''; position: absolute; inset: 4px; border: 1px solid var(--gray-700); pointer-events: none; transition: border-color var(--transition-fast); }
-        .btn:hover:not(:disabled) { background: var(--white); color: var(--black); transform: translateY(-2px); }
-        .btn:hover:not(:disabled)::before { border-color: var(--white); }
-        .btn:active:not(:disabled) { transform: translateY(0); }
-        .btn:focus-visible { outline: 3px solid var(--red); outline-offset: 4px; }
-        .btn:disabled { opacity: 0.3; cursor: not-allowed; border-color: var(--gray-700); color: var(--gray-600); }
-        .btn:disabled::before { border-color: var(--gray-800); }
-        .loading { display: none; margin-top: 24px; padding: 20px; border: 2px solid var(--gray-800); text-align: center; }
-        .loading.visible { display: block; animation: fadeSlideUp 0.3s var(--transition-base); }
-        .loading__track { width: 100%; height: 4px; background: var(--gray-800); position: relative; overflow: hidden; margin-bottom: 12px; }
-        .loading__bar { position: absolute; top: 0; left: 0; height: 100%; width: 30%; background: var(--red); animation: loadingSlide 1.2s ease-in-out infinite; }
-        @keyframes loadingSlide { 0% { left: -30%; } 100% { left: 100%; } }
-        .loading__text { font-family: var(--mono); font-size: 11px; color: var(--gray-500); letter-spacing: 3px; text-transform: uppercase; }
-        .result { margin-top: 0; padding: clamp(24px, 3vw, 40px); border: 3px dashed var(--gray-700); position: relative; min-height: 280px; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; transition: border-color 0.3s var(--transition-base), background 0.3s var(--transition-base), border-style 0.3s; }
-        .result__empty { display: flex; flex-direction: column; align-items: center; gap: 20px; }
-        .result__empty-icon { font-family: var(--mono); font-size: clamp(48px, 8vw, 80px); color: var(--gray-700); line-height: 1; }
-        .result__empty-text { font-family: var(--mono); font-size: clamp(12px, 1.5vw, 15px); color: var(--gray-600); letter-spacing: 4px; text-transform: uppercase; }
-        .result__content { display: none; flex-direction: column; align-items: center; width: 100%; }
-        .result.visible { border-style: solid; animation: resultSlam 0.5s cubic-bezier(0.16, 1, 0.3, 1); }
-        .result.visible .result__empty { display: none; }
-        .result.visible .result__content { display: flex; }
-        @keyframes resultSlam { 0% { opacity: 0; transform: scale(0.95); } 40% { opacity: 1; transform: scale(1.02); } 100% { opacity: 1; transform: scale(1); } }
-        .result--cat { border-color: #22c55e; background: rgba(34,197,94,0.05); }
-        .result--non-cat { border-color: var(--red); background: rgba(255,59,48,0.05); }
-        .result__verdict { font-family: var(--sans); font-size: clamp(3rem, 10vw, 6rem); font-weight: 900; line-height: 0.85; letter-spacing: -0.03em; text-transform: uppercase; }
-        .result--cat .result__verdict { color: #22c55e; }
-        .result--non-cat .result__verdict { color: var(--red); }
-        .result__icon { font-size: clamp(48px, 10vw, 80px); display: block; margin-bottom: 8px; line-height: 1; }
-        .result__meta { display: flex; gap: 24px; margin-top: 20px; padding-top: 20px; border-top: 2px solid var(--gray-800); }
-        .result__stat { flex: 1; }
-        .result__stat-label { font-family: var(--mono); font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: var(--gray-500); margin-bottom: 4px; }
-        .result__stat-value { font-family: var(--mono); font-size: clamp(14px, 2vw, 20px); font-weight: 700; color: var(--white); }
-        .error { display: none; margin-top: 24px; padding: 20px; border: var(--border-width) solid var(--red); background: rgba(255,59,48,0.05); font-family: var(--mono); font-size: 12px; color: var(--red); letter-spacing: 0.5px; }
-        .error.visible { display: block; animation: fadeSlideUp 0.3s var(--transition-base); }
-        .error::before { content: '! ERROR '; font-weight: 700; letter-spacing: 2px; }
-        .content-grid__right { display: flex; flex-direction: column; }
-        .footer { margin-top: clamp(24px, 4vw, 40px); padding-top: 20px; border-top: 2px solid var(--gray-800); display: flex; flex-wrap: wrap; gap: 16px; justify-content: space-between; align-items: center; }
-        .footer__links { display: flex; gap: 24px; flex-wrap: wrap; }
-        .footer__link { font-family: var(--mono); font-size: 11px; color: var(--gray-500); text-decoration: none; letter-spacing: 1px; transition: color var(--transition-fast); position: relative; }
-        .footer__link:hover { color: var(--white); }
-        .footer__link::after { content: ''; position: absolute; bottom: -4px; left: 0; width: 100%; height: 1px; background: var(--red); transform: scaleX(0); transform-origin: right; transition: transform var(--transition-base); }
-        .footer__link:hover::after { transform: scaleX(1); transform-origin: left; }
-        .footer__tag { font-family: var(--mono); font-size: 10px; color: var(--gray-600); letter-spacing: 2px; text-transform: uppercase; }
-        .cursor { position: fixed; width: 12px; height: 12px; border: 2px solid var(--red); border-radius: 50%; pointer-events: none; z-index: 10000; transform: translate(-50%, -50%); transition: width 0.2s, height 0.2s, border-color 0.2s; mix-blend-mode: difference; display: none; }
-        .cursor--hover { width: 32px; height: 32px; border-color: var(--white); }
-        @media (hover: hover) and (pointer: fine) { .cursor { display: block; } }
-        @media (max-width: 480px) { .card { padding: 20px 16px; } .header__title { font-size: 1.8rem; } .result__meta { flex-direction: column; gap: 12px; } .result__verdict { font-size: 2rem; } }
-        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } .preloader { display: none; } .cursor { display: none !important; } .header__title .char { opacity: 1; transform: none; animation: none; } .header__subtitle { opacity: 1; animation: none; } .app { animation: none; opacity: 1; } }
-        @media (hover: none) and (pointer: coarse) { .cursor { display: none !important; } .upload-zone:hover .upload-zone__icon { transform: none; } }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Cat or not</title>
+<meta name="description" content="A small neural network, written from scratch in NumPy, that tells you whether a photo has a cat in it.">
+<meta name="theme-color" content="#ee8f2e">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23ee8f2e'/%3E%3Cpath d='M7 27V8l6 4h6l6-4v19z' fill='%231d1411'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: light; --coat: #ee8f2e; --deep: #d6761a; --ink: #1d1411; --soft: #6b5d55; --line: #e6dfd9; --bg: #fff; --bad: #b3261e; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+html, body { height: 100%; margin: 0; }
+body { background: var(--bg); color: var(--ink); font: 17px/1.55 "Schibsted Grotesk", system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+a:hover { text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+main { display: grid; grid-template-columns: 1.08fr 1fr; min-height: 100%; }
+
+/* The coat: an orange wall, the cat, and whatever photo replaces it. */
+.stage { position: relative; overflow: hidden; background: linear-gradient(#f3a24a, var(--coat) 55%); border: 0; padding: 0; font: inherit; color: var(--ink); text-align: left; cursor: pointer; display: block; min-height: 560px; }
+.stage > svg { position: absolute; inset: auto 0 0; width: 100%; height: 88%; }
+.stage .call { position: absolute; z-index: 1; left: clamp(20px, 4vw, 56px); top: clamp(20px, 4vw, 48px); font-weight: 700; font-size: 20px; line-height: 1.35; }
+.stage .call small { display: block; font-size: 15px; font-weight: 500; }
+.stage:focus-visible { outline-offset: -8px; }
+.stage.over { background: var(--deep); }
+.stage.over .call::after { content: "Let go"; display: block; }
+.lid { transform-box: fill-box; transform-origin: center; animation: blink 6s infinite; }
+@keyframes blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.06); } }
+.photo { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.change { position: absolute; left: clamp(20px, 4vw, 56px); bottom: clamp(20px, 4vw, 48px); background: #fff; padding: 10px 18px; border-radius: 99px; font-weight: 700; font-size: 15px; }
+
+.side { display: flex; flex-direction: column; padding: clamp(28px, 5vw, 72px) clamp(20px, 5vw, 80px) 28px; }
+h1 { margin: 0; font-size: clamp(44px, 5.6vw, 76px); line-height: .98; letter-spacing: -.035em; font-weight: 700; text-wrap: balance; }
+.lede { margin: 20px 0 0; max-width: 40ch; color: var(--soft); font-size: 18px; }
+.work { margin-top: clamp(28px, 4vw, 48px); }
+.eye { display: grid; grid-template-columns: 132px 1fr; gap: 22px; align-items: center; }
+.eye canvas { width: 132px; height: 132px; image-rendering: pixelated; border-radius: 6px; display: block; background: var(--line); }
+.eye p { margin: 0; color: var(--soft); font-size: 15px; }
+.eye b { color: var(--ink); display: block; font-size: 17px; }
+.go { margin-top: 26px; width: 100%; min-height: 58px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; font: inherit; font-weight: 700; font-size: 18px; cursor: pointer; transition: background .2s; }
+.go:hover { background: #3a2a22; }
+.go:disabled { background: #efeae6; color: #81746c; cursor: default; }
+.verdict { margin-top: 26px; border-top: 2px solid var(--ink); padding-top: 18px; }
+.verdict h2 { margin: 0; font-size: clamp(38px, 4.4vw, 58px); line-height: 1; letter-spacing: -.03em; }
+.scale { height: 14px; border-radius: 99px; background: #f1ece8; margin: 22px 0 10px; overflow: hidden; }
+.scale i { display: block; height: 100%; width: 0; border-radius: 99px; background: var(--coat); transition: width .7s cubic-bezier(.2, .8, .2, 1); }
+.verdict.no .scale i { background: var(--ink); }
+.verdict p { margin: 0; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; color: var(--soft); font-size: 15px;}
+.verdict p b { color: var(--ink); }
+.error { margin: 22px 0 0; padding: 14px 18px; border-radius: 10px; background: #fdeeec; color: var(--bad); font-weight: 500; }
+.facts { margin: auto 0 0; padding-top: 48px; display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 16px 24px; }
+.facts dt { color: var(--soft); font-size: 14px; }
+.facts dd { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
+.facts div { display: flex; flex-direction: column-reverse; justify-content: flex-end; }
+footer { margin-top: 26px; padding-top: 18px; border-top: 1px solid var(--line); display: flex; flex-wrap: wrap; gap: 6px 26px; font-size: 15px; }
+footer a { padding: 6px 0; }
+.sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+@media (max-width: 860px) {
+  main { grid-template-columns: 1fr; }
+  .stage { min-height: min(96vw, 460px); }
+  .stage > svg { height: 82%; }
+  .facts dd { font-size: 20px; }
+}
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
 </head>
 <body>
-    <div class="preloader" id="preloader" role="status" aria-label="Loading">
-        <div class="preloader__content">
-            <div class="preloader__label">INITIALIZING</div>
-            <div class="preloader__bar-track"><div class="preloader__bar-fill" id="preloader-bar"></div></div>
-            <div class="preloader__percent" id="preloader-percent">0%</div>
-        </div>
+<main>
+  <button class="stage" id="stage" type="button" aria-describedby="limits">
+    <span class="call" id="call">Drop a photo here<small id="limits">or click to choose one. JPEG or PNG, up to 5 MB.</small></span>
+    <svg id="cat" viewBox="0 0 700 640" preserveAspectRatio="xMidYMax slice" aria-hidden="true">
+      <ellipse cx="350" cy="640" rx="420" ry="46" fill="#c9690f" opacity=".55"/>
+      <path d="M560 640c70-24 118-92 104-170-8-46-52-56-60-22-6 26 22 34 14 66-9 36-48 52-92 60z" fill="#1d1411"/>
+      <path d="M150 640c-14-130 34-232 86-290h228c52 58 100 160 86 290z" fill="#1d1411"/>
+      <path d="M464 350c52 58 100 160 86 290H438c30-92 34-196-8-290z" fill="#33241d"/>
+      <path d="M196 60c-8-26 14-38 34-22l74 58c30-8 62-8 92 0l74-58c20-16 42-4 34 22l-12 92c34 46 40 104 12 152-32 54-92 80-154 80s-122-26-154-80c-28-48-22-106 12-152z" fill="#1d1411"/>
+      <path d="M470 38c20-16 42-4 34 22l-12 92c34 46 40 104 12 152-26 44-70 69-119 77 70-50 88-190 28-264z" fill="#33241d"/>
+      <path d="M222 74l50 42-42 30zM478 74l-50 42 42 30z" fill="#ee8f2e"/>
+      <g class="lid"><ellipse cx="280" cy="222" rx="37" ry="33" fill="#f6d36b"/><ellipse cx="284" cy="222" rx="9" ry="28" fill="#1d1411"/><circle cx="294" cy="208" r="6" fill="#fff"/></g>
+      <g class="lid"><ellipse cx="420" cy="222" rx="37" ry="33" fill="#f6d36b"/><ellipse cx="416" cy="222" rx="9" ry="28" fill="#1d1411"/><circle cx="426" cy="208" r="6" fill="#fff"/></g>
+      <path d="M336 278h28l-14 16z" fill="#e58a7c"/>
+      <path d="M350 294v12m0 0c-4 16-26 18-34 6m34-6c4 16 26 18 34 6" fill="none" stroke="#a88f80" stroke-width="4" stroke-linecap="round"/>
+      <path d="M252 292l-116-20m116 38l-112 14m308-32l116-20m-116 38l112 14" stroke="#fbe3c4" stroke-width="3" stroke-linecap="round"/>
+      <path d="M284 640c-6-44 8-72 34-72s34 24 32 72m0 0c-2-48 6-72 32-72s40 28 34 72" fill="none" stroke="#4a372d" stroke-width="5"/>
+    </svg>
+    <img class="photo" id="photo" alt="Your photo" hidden>
+    <span class="change" id="change" hidden>Choose another photo</span>
+  </button>
+  <input class="sr" id="file" type="file" accept="image/jpeg,image/png" tabindex="-1" aria-hidden="true">
+
+  <section class="side">
+    <h1>Is there a cat in it?</h1>
+    <p class="lede">A small neural network looks at your photo and decides. Every layer of it is written by hand in NumPy, with no deep learning library.</p>
+
+    <div class="work">
+      <div class="eye" id="eye" hidden>
+        <canvas id="pixels" width="64" height="64" role="img" aria-label="Your photo at 64 by 64 pixels"></canvas>
+        <p><b>What the network sees</b>Your photo squeezed to 64 × 64 pixels. That is all it gets to work with.</p>
+      </div>
+      <button class="go" id="go" type="button">Choose a photo</button>
+      <div class="verdict" id="verdict" role="status" hidden>
+        <h2 id="answer"></h2>
+        <div class="scale" aria-hidden="true"><i id="bar"></i></div>
+        <p><span><b id="sure"></b> confident</span><span>answered in <b id="took"></b></span></p>
+      </div>
+      <p class="error" id="error" role="alert" hidden></p>
     </div>
-    <div class="bg-grid" aria-hidden="true"></div>
-    <div class="cursor" id="cursor" aria-hidden="true"></div>
-    <main class="app" id="app">
-        <div class="card">
-            <header class="header">
-                <div class="header__eyebrow">NEURAL NETWORK v1.0</div>
-                <h1 class="header__title" id="main-title">CAT /<br>NOT CAT</h1>
-                <p class="header__subtitle">4-layer NN · 12288 inputs · NumPy from scratch</p>
-            </header>
-            <div class="content-grid">
-                <div class="content-grid__left">
-            <div class="upload-zone" id="upload-zone" role="button" tabindex="0" aria-label="Upload an image file">
-                <span class="upload-zone__icon" aria-hidden="true">[ ↑ ]</span>
-                <p class="upload-zone__text"><strong>DROP IMAGE</strong> HERE OR <strong>CLICK</strong> TO BROWSE</p>
-                <p class="upload-zone__hint">JPEG / PNG — 64×64px input</p>
-                <input type="file" id="file-input" accept="image/jpeg,image/png" aria-hidden="true">
-            </div>
-            <div class="preview" id="preview">
-                <img id="preview-image" class="preview__image" src="" alt="Image preview">
-                <div class="preview__label" id="preview-label"></div>
-            </div>
-            <button class="btn" id="classify-btn" type="button" disabled>CLASSIFY IMAGE</button>
-            <div class="loading" id="loading" role="status" aria-label="Analyzing image">
-                <div class="loading__track"><div class="loading__bar"></div></div>
-                <p class="loading__text">Processing forward pass...</p>
-            </div>
-            <div class="error" id="error" role="alert"></div>
-                </div>
-                <div class="content-grid__right">
-            <div class="result" id="result" role="alert">
-                <div class="result__empty">
-                    <div class="result__empty-icon">[ ? ]</div>
-                    <div class="result__empty-text">AWAITING INPUT</div>
-                </div>
-                <div class="result__content">
-                <span class="result__icon" id="result-icon"></span>
-                <div class="result__verdict" id="result-verdict"></div>
-                <div class="result__meta">
-                    <div class="result__stat"><div class="result__stat-label">Confidence</div><div class="result__stat-value" id="result-confidence">—</div></div>
-                    <div class="result__stat"><div class="result__stat-label">Latency</div><div class="result__stat-value" id="result-latency">—</div></div>
-                </div>
-                </div>
-            </div>
-                </div>
-            </div>
-            <footer class="footer">
-                <div class="footer__links">
-                    <a href="/dashboard" class="footer__link" id="link-dashboard">MONITORING</a>
-                    <a href="/docs" class="footer__link" id="link-docs">API DOCS</a>
-                    <a href="https://github.com/pyaesonep/custom-nn" target="_blank" rel="noopener" class="footer__link">GITHUB</a>
-                </div>
-                <div class="footer__tag">BUILT FROM SCRATCH</div>
-            </footer>
-        </div>
-    </main>
-    <script>
-    (function() {
-        const preloader = document.getElementById('preloader');
-        const preloaderBar = document.getElementById('preloader-bar');
-        const preloaderPercent = document.getElementById('preloader-percent');
-        const app = document.getElementById('app');
-        const cursor = document.getElementById('cursor');
-        const mainTitle = document.getElementById('main-title');
-        let progress = 0;
-        const preloadInterval = setInterval(function() {
-            progress += Math.random() * 15 + 5;
-            if (progress >= 100) { progress = 100; clearInterval(preloadInterval); preloaderBar.style.width = '100%'; preloaderPercent.textContent = '100%'; setTimeout(function() { preloader.classList.add('hidden'); app.classList.add('visible'); animateTitleChars(); }, 400); }
-            preloaderBar.style.width = progress + '%'; preloaderPercent.textContent = Math.round(progress) + '%';
-        }, 80);
-        function animateTitleChars() {
-            var text = mainTitle.textContent; mainTitle.textContent = '';
-            text.split('').forEach(function(char, i) { var span = document.createElement('span'); span.className = 'char'; span.textContent = char === ' ' ? '\u00A0' : char; span.style.animationDelay = (i * 40) + 'ms'; mainTitle.appendChild(span); });
-        }
-        var mouseX = 0, mouseY = 0, cursorX = 0, cursorY = 0;
-        document.addEventListener('mousemove', function(e) { mouseX = e.clientX; mouseY = e.clientY; });
-        function updateCursor() { cursorX += (mouseX - cursorX) * 0.15; cursorY += (mouseY - cursorY) * 0.15; cursor.style.left = cursorX + 'px'; cursor.style.top = cursorY + 'px'; requestAnimationFrame(updateCursor); }
-        requestAnimationFrame(updateCursor);
-        document.querySelectorAll('.btn:not(:disabled), .upload-zone, .footer__link, .preview').forEach(function(el) { el.addEventListener('mouseenter', function() { cursor.classList.add('cursor--hover'); }); el.addEventListener('mouseleave', function() { cursor.classList.remove('cursor--hover'); }); });
-        var uploadZone = document.getElementById('upload-zone');
-        var fileInput = document.getElementById('file-input');
-        var preview = document.getElementById('preview');
-        var previewImage = document.getElementById('preview-image');
-        var previewLabel = document.getElementById('preview-label');
-        var classifyBtn = document.getElementById('classify-btn');
-        var loadingEl = document.getElementById('loading');
-        var resultEl = document.getElementById('result');
-        var resultIcon = document.getElementById('result-icon');
-        var resultVerdict = document.getElementById('result-verdict');
-        var resultConfidence = document.getElementById('result-confidence');
-        var resultLatency = document.getElementById('result-latency');
-        var errorEl = document.getElementById('error');
-        // Determine API base URL: in dev (Live Server on :5500), point to FastAPI on :8080
-        var API_BASE = window.location.origin;
-        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-            if (window.location.port !== '8080') { API_BASE = window.location.origin.replace(/:\d+$/, '') + ':8080'; }
-        }
-        // Fix nav links for dev cross-port setup
-        document.getElementById('link-dashboard').href = API_BASE + '/dashboard';
-        document.getElementById('link-docs').href = API_BASE + '/docs';
-        uploadZone.addEventListener('click', function() { fileInput.click(); });
-        uploadZone.addEventListener('keydown', function(e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileInput.click(); } });
-        uploadZone.addEventListener('dragover', function(e) { e.preventDefault(); uploadZone.classList.add('dragover'); });
-        uploadZone.addEventListener('dragleave', function() { uploadZone.classList.remove('dragover'); });
-        uploadZone.addEventListener('drop', function(e) { e.preventDefault(); uploadZone.classList.remove('dragover'); var file = e.dataTransfer.files[0]; if (file && file.type.startsWith('image/')) handleFile(file); });
-        fileInput.addEventListener('change', function(e) { if (e.target.files[0]) handleFile(e.target.files[0]); });
-        function handleFile(file) {
-            selectedFile = file;
-            var reader = new FileReader();
-            reader.onload = function(e) { previewImage.src = e.target.result; preview.classList.add('visible'); };
-            reader.readAsDataURL(file);
-            previewLabel.textContent = file.name;
-            classifyBtn.disabled = false;
-            resultEl.classList.remove('visible', 'result--cat', 'result--non-cat');
-            errorEl.classList.remove('visible');
-        }
-        classifyBtn.addEventListener('mousemove', function(e) {
-            if (classifyBtn.disabled) return;
-            var rect = classifyBtn.getBoundingClientRect();
-            var x = e.clientX - rect.left - rect.width / 2;
-            var y = e.clientY - rect.top - rect.height / 2;
-            classifyBtn.style.transform = 'translate(' + (x * 6 / (rect.width/2)) + 'px, ' + (y * 6 / (rect.height/2)) + 'px)';
-        });
-        classifyBtn.addEventListener('mouseleave', function() { if (!classifyBtn.disabled) classifyBtn.style.transform = ''; });
-        classifyBtn.addEventListener('click', function() {
-            if (!selectedFile) return;
-            classifyBtn.disabled = true; classifyBtn.style.transform = '';
-            loadingEl.classList.add('visible');
-            resultEl.classList.remove('visible', 'result--cat', 'result--non-cat');
-            errorEl.classList.remove('visible');
-            var formData = new FormData(); formData.append('file', selectedFile);
-            fetch(API_BASE + '/predict', { method: 'POST', body: formData })
-                .then(function(response) {
-                    return response.text().then(function(raw) {
-                        var data;
-                        try { data = JSON.parse(raw); } catch (e) {
-                            console.error('Predict response was not valid JSON:', raw.substring(0, 200));
-                            throw new Error('Server returned an invalid response. Check console for details.');
-                        }
-                        if (!response.ok) throw new Error(data.detail || 'Prediction failed (HTTP ' + response.status + ')');
-                        return data;
-                    });
-                })
-                .then(function(data) {
-                    var isCat = data.prediction === 'cat';
-                    resultIcon.textContent = isCat ? 'CAT' : 'NOT';
-                    resultVerdict.textContent = isCat ? "IT'S A CAT" : 'NOT A CAT';
-                    resultConfidence.textContent = (data.confidence * 100).toFixed(1) + '%';
-                    resultLatency.textContent = data.latency_ms + 'ms';
-                    resultEl.classList.remove('result--cat', 'result--non-cat');
-                    resultEl.classList.add('visible', isCat ? 'result--cat' : 'result--non-cat');
-                })
-                .catch(function(err) {
-                    console.error('Predict error:', err);
-                    errorEl.textContent = err.message || 'Unknown error';
-                    errorEl.classList.add('visible');
-                })
-                .finally(function() { loadingEl.classList.remove('visible'); classifyBtn.disabled = false; });
-        });
-        document.addEventListener('keydown', function(e) { if (e.ctrlKey && e.key === 'v') { var items = (e.clipboardData || window.clipboardData).items; if (items) { for (var i = 0; i < items.length; i++) { if (items[i].type.startsWith('image/')) { e.preventDefault(); handleFile(items[i].getAsFile()); break; } } } } });
-    })();
-    </script>
+
+    <dl class="facts">
+      <div><dt>parameters</dt><dd>1.07M</dd></div>
+      <div><dt>photos it learned from</dt><dd>209</dd></div>
+      <div><dt>right on 50 test photos</dt><dd>84–86%</dd></div>
+    </dl>
+    <footer>
+      <a href="/dashboard" id="link-dashboard">Live monitoring</a>
+      <a href="/docs" id="link-docs">API</a>
+      <a href="https://github.com/PyaesoneP/custom-nn">How it works</a>
+    </footer>
+  </section>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const show = (el, on) => { el.hidden = !on; };
+  // Opened from a static dev server, the API is on :8080.
+  const API = location.protocol === 'file:' || location.port === '5500' ? 'http://localhost:8080' : '';
+  $('link-dashboard').href = API + '/dashboard';
+  $('link-docs').href = API + '/docs';
+  let file = null, url = null, run = 0;
+
+  function take(f) {
+    if (!f) return;
+    show($('verdict'), false);
+    if (!/^image\/(jpeg|png)$/.test(f.type)) return fail('That is not a JPEG or PNG. Try another photo.');
+    if (f.size > 5 * 1024 * 1024) return fail('That photo is over 5 MB. Try a smaller one.');
+    file = f; run++;
+    show($('error'), false);
+    if (url) URL.revokeObjectURL(url);
+    url = URL.createObjectURL(f);
+    const img = $('photo');
+    img.onload = () => {
+      $('pixels').getContext('2d').drawImage(img, 0, 0, 64, 64);
+      show($('eye'), true);
+    };
+    img.src = url;
+    show(img, true); show($('change'), true); show($('cat'), false); show($('call'), false);
+    $('go').disabled = false; $('go').textContent = 'Ask the network';
+  }
+  function fail(text) { $('error').textContent = text; show($('error'), true); }
+
+  async function ask() {
+    if (!file) return;
+    const mine = ++run, body = new FormData();
+    body.append('file', file);
+    $('go').disabled = true; $('go').textContent = 'Looking…';
+    show($('error'), false); show($('verdict'), false);
+    try {
+      const res = await fetch(API + '/predict', { method: 'POST', body });
+      const data = await res.json().catch(() => { throw new Error('The server sent something unreadable. Try again.'); });
+      if (!res.ok) throw new Error(data.detail || `The prediction failed (${res.status}).`);
+      if (mine !== run) return;                         // a newer photo was chosen meanwhile
+      const cat = data.prediction === 'cat', pct = (data.confidence * 100).toFixed(1) + '%';
+      $('answer').textContent = cat ? 'Yes, a cat.' : 'No cat here.';
+      $('sure').textContent = pct;
+      $('took').textContent = Math.max(1, Math.round(data.latency_ms)) + ' ms';
+      $('verdict').classList.toggle('no', !cat);
+      $('bar').style.width = '0';
+      show($('verdict'), true);
+      requestAnimationFrame(() => requestAnimationFrame(() => { $('bar').style.width = pct; }));
+    } catch (e) {
+      if (mine === run) fail(e instanceof TypeError ? 'Could not reach the server. Check your connection and try again.' : e.message);
+    } finally {
+      $('go').disabled = false; $('go').textContent = 'Ask the network';
+    }
+  }
+
+  const stage = $('stage');
+  stage.onclick = () => $('file').click();
+  $('file').onchange = e => { take(e.target.files[0]); e.target.value = ''; };
+  $('go').onclick = () => file ? ask() : $('file').click();
+  for (const type of ['dragover', 'dragleave', 'drop']) addEventListener(type, e => {
+    e.preventDefault();
+    stage.classList.toggle('over', type === 'dragover');
+    if (type === 'drop') take(e.dataTransfer.files[0]);
+  });
+  addEventListener('paste', e => take([...e.clipboardData.files].find(f => f.type.startsWith('image/'))));
+})();
+</script>
 </body>
 </html>

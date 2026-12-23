@@ -1,291 +1,174 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>MONITORING — Cat Classifier</title>
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;500;700;800&display=swap" rel="stylesheet">
-    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
-    <style>
-        *, *::before, *::after { margin: 0; padding: 0; box-sizing: border-box; }
-        :root {
-            --black: #0a0a0a; --white: #fafafa; --red: #ff3b30; --green: #22c55e; --amber: #f59e0b;
-            --gray-900: #1a1a1a; --gray-800: #2a2a2a; --gray-700: #3a3a3a;
-            --gray-600: #555; --gray-400: #999; --gray-200: #ddd; --gray-100: #f0f0f0;
-            --mono: 'JetBrains Mono', 'Courier New', monospace;
-            --sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
-            --border-width: 3px;
-            --transition-fast: 150ms cubic-bezier(0.4, 0, 0.2, 1);
-            --transition-base: 300ms cubic-bezier(0.4, 0, 0.2, 1);
-            --transition-slow: 600ms cubic-bezier(0.16, 1, 0.3, 1);
-        }
-        .preloader { position: fixed; inset: 0; z-index: 9999; background: var(--black); display: flex; align-items: center; justify-content: center; transition: opacity var(--transition-slow), visibility var(--transition-slow); will-change: opacity; }
-        .preloader.hidden { opacity: 0; visibility: hidden; pointer-events: none; }
-        .preloader__content { display: flex; flex-direction: column; align-items: center; gap: 24px; }
-        .preloader__label { font-family: var(--mono); font-size: clamp(10px, 1.5vw, 12px); color: var(--gray-600); letter-spacing: 4px; text-transform: uppercase; }
-        .preloader__bar-track { width: clamp(200px, 40vw, 320px); height: 4px; background: var(--gray-800); position: relative; overflow: hidden; }
-        .preloader__bar-fill { position: absolute; top: 0; left: 0; height: 100%; width: 0%; background: var(--white); transition: width 100ms linear; }
-        .preloader__percent { font-family: var(--mono); font-size: clamp(14px, 2vw, 18px); color: var(--gray-400); font-weight: 500; }
-        html { scroll-behavior: smooth; }
-        body { font-family: var(--sans); background: var(--black); color: var(--white); min-height: 100vh; min-height: 100dvh; padding: clamp(16px, 3vw, 32px); position: relative; overflow-x: hidden; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
-        body::after { content: ''; position: fixed; inset: 0; z-index: 9998; pointer-events: none; opacity: 0.03; background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='noise'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23noise)'/%3E%3C/svg%3E"); background-repeat: repeat; background-size: 256px 256px; }
-        .bg-grid { position: fixed; inset: 0; z-index: -1; pointer-events: none; background-image: linear-gradient(rgba(255,255,255,0.015) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,0.015) 1px, transparent 1px); background-size: 48px 48px; }
-        .app { max-width: 1200px; margin: 0 auto; position: relative; z-index: 1; opacity: 0; transform: translateY(30px); transition: opacity 0.8s var(--transition-slow), transform 0.8s var(--transition-slow); }
-        .app.visible { opacity: 1; transform: translateY(0); }
-        .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 20px; margin-bottom: 32px; padding-bottom: 20px; border-bottom: var(--border-width) solid var(--gray-800); }
-        .topbar__left { display: flex; flex-direction: column; gap: 8px; }
-        .topbar__eyebrow { font-family: var(--mono); font-size: 10px; letter-spacing: 4px; text-transform: uppercase; color: var(--red); font-weight: 500; }
-        .topbar__title { font-family: var(--sans); font-size: clamp(1.5rem, 4vw, 2.2rem); font-weight: 900; letter-spacing: -0.02em; text-transform: uppercase; line-height: 1; }
-        .topbar__right { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; }
-        .status-pill { display: flex; align-items: center; gap: 8px; background: var(--gray-900); border: 2px solid var(--gray-700); padding: 8px 16px; font-family: var(--mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; }
-        .status-pill__dot { width: 8px; height: 8px; background: var(--green); animation: statusPulse 2s infinite; }
-        @keyframes statusPulse { 0%, 100% { opacity: 1; box-shadow: 0 0 4px var(--green); } 50% { opacity: 0.3; box-shadow: 0 0 12px var(--green); } }
-        .btn-refresh { font-family: var(--mono); font-size: 11px; letter-spacing: 2px; text-transform: uppercase; padding: 10px 20px; cursor: pointer; border: 2px solid var(--gray-600); background: transparent; color: var(--gray-400); transition: all var(--transition-fast); }
-        .btn-refresh:hover { border-color: var(--white); color: var(--white); background: rgba(255,255,255,0.03); }
-        .btn-refresh:focus-visible { outline: 3px solid var(--red); outline-offset: 3px; }
-        .nav-back { font-family: var(--mono); font-size: 11px; color: var(--gray-500); text-decoration: none; letter-spacing: 1px; transition: color var(--transition-fast); }
-        .nav-back:hover { color: var(--white); }
-        .nav-back::before { content: '← '; color: var(--red); }
-        .drift-alert { display: none; padding: 16px 20px; border: var(--border-width) solid var(--red); background: rgba(255,59,48,0.08); margin-bottom: 24px; font-family: var(--mono); font-size: 12px; color: var(--red); letter-spacing: 1px; align-items: center; gap: 10px; animation: alertFlash 2s ease-in-out infinite; }
-        .drift-alert.visible { display: flex; }
-        @keyframes alertFlash { 0%, 100% { border-color: var(--red); } 50% { border-color: rgba(255,59,48,0.3); } }
-        .drift-alert__icon { font-size: 18px; }
-        .cards-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 20px; margin-bottom: 24px; }
-        .metric-card { background: var(--gray-900); border: 2px solid var(--gray-800); padding: 24px; position: relative; transition: border-color var(--transition-base), transform var(--transition-base); will-change: transform; }
-        .metric-card:hover { border-color: var(--gray-600); transform: translateY(-2px); }
-        .metric-card--accent { border-left: var(--border-width) solid var(--red); }
-        .metric-card__label { font-family: var(--mono); font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: var(--gray-500); margin-bottom: 12px; }
-        .metric-card__value { font-family: var(--sans); font-size: clamp(2rem, 5vw, 3rem); font-weight: 900; line-height: 1; color: var(--white); letter-spacing: -0.02em; }
-        .metric-card__sub { font-family: var(--mono); font-size: 11px; color: var(--gray-500); margin-top: 8px; letter-spacing: 0.5px; }
-        .metric-card__delta { display: inline-block; font-family: var(--mono); font-size: 10px; padding: 2px 8px; margin-left: 8px; letter-spacing: 1px; }
-        .metric-card__delta--up { color: var(--green); border: 1px solid rgba(34,197,94,0.3); }
-        .metric-card__delta--down { color: var(--red); border: 1px solid rgba(255,59,48,0.3); }
-        .chart-section { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 24px; }
-        @media (max-width: 768px) { .chart-section { grid-template-columns: 1fr; } }
-        .chart-box { background: var(--gray-900); border: 2px solid var(--gray-800); padding: 24px; }
-        .chart-box__header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 20px; padding-bottom: 16px; border-bottom: 1px solid var(--gray-800); }
-        .chart-box__title { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-400); font-weight: 600; }
-        .chart-box__body { position: relative; height: 220px; }
-        .latency-section { background: var(--gray-900); border: 2px solid var(--gray-800); padding: 24px; margin-bottom: 24px; }
-        .latency-section__title { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-400); margin-bottom: 20px; font-weight: 600; }
-        .latency-bar { display: flex; align-items: center; gap: 16px; margin-bottom: 16px; }
-        .latency-bar__label { font-family: var(--mono); font-size: 12px; color: var(--gray-400); min-width: 50px; letter-spacing: 1px; }
-        .latency-bar__track { flex: 1; height: 8px; background: var(--gray-800); position: relative; }
-        .latency-bar__fill { height: 100%; background: var(--red); transition: width 0.6s var(--transition-slow); }
-        .latency-bar__fill--green { background: var(--green); }
-        .latency-bar__fill--amber { background: var(--amber); }
-        .latency-bar__value { font-family: var(--mono); font-size: 13px; color: var(--white); min-width: 60px; text-align: right; font-weight: 600; }
-        .drift-section { background: var(--gray-900); border: 2px solid var(--gray-800); padding: 24px; margin-bottom: 24px; }
-        .drift-section__title { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-400); margin-bottom: 20px; font-weight: 600; }
-        .drift-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }
-        .drift-stat { padding: 16px; border: 1px solid var(--gray-800); }
-        .drift-stat__label { font-family: var(--mono); font-size: 9px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-500); margin-bottom: 8px; }
-        .drift-stat__value { font-family: var(--mono); font-size: 18px; font-weight: 700; color: var(--white); }
-        .drift-stat--alert .drift-stat__value { color: var(--red); }
-        .drift-stat--ok .drift-stat__value { color: var(--green); }
-        .table-section { background: var(--gray-900); border: 2px solid var(--gray-800); padding: 24px; overflow-x: auto; }
-        .table-section__title { font-family: var(--mono); font-size: 12px; letter-spacing: 2px; text-transform: uppercase; color: var(--gray-400); margin-bottom: 20px; font-weight: 600; }
-        table { width: 100%; border-collapse: collapse; }
-        th { font-family: var(--mono); font-size: 9px; letter-spacing: 3px; text-transform: uppercase; color: var(--gray-500); font-weight: 500; text-align: left; padding: 12px; border-bottom: 2px solid var(--gray-800); }
-        td { font-family: var(--mono); font-size: 12px; color: var(--gray-300); padding: 14px 12px; border-bottom: 1px solid var(--gray-800); letter-spacing: 0.5px; }
-        tr:last-child td { border-bottom: none; }
-        tr { transition: background var(--transition-fast); }
-        tr:hover td { background: rgba(255,255,255,0.015); }
-        .badge { display: inline-block; padding: 3px 10px; font-family: var(--mono); font-size: 10px; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; }
-        .badge--cat { border: 1px solid var(--green); color: var(--green); }
-        .badge--non-cat { border: 1px solid var(--red); color: var(--red); }
-        .empty-state { text-align: center; padding: 40px; color: var(--gray-600); font-family: var(--mono); font-size: 12px; letter-spacing: 2px; }
-        .footer-bar { margin-top: 32px; padding-top: 20px; border-top: 2px solid var(--gray-800); display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; }
-        .footer-bar__text { font-family: var(--mono); font-size: 10px; color: var(--gray-600); letter-spacing: 2px; text-transform: uppercase; }
-        @media (max-width: 480px) { .topbar { flex-direction: column; } .cards-grid { grid-template-columns: 1fr; } .metric-card { padding: 20px; } .metric-card__value { font-size: 1.8rem; } th, td { padding: 10px 8px; font-size: 10px; } }
-        @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; } .preloader { display: none; } .app { opacity: 1; transform: none; } .status-pill__dot { animation: none; } .drift-alert { animation: none; } }
-    </style>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Live monitoring · Cat or not</title>
+<meta name="theme-color" content="#ee8f2e">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Schibsted+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
+<style>
+:root { color-scheme: light; --coat: #ee8f2e; --ink: #1d1411; --soft: #6b5d55; --line: #e6dfd9; --bad: #b3261e; }
+* { box-sizing: border-box; min-width: 0; }
+[hidden] { display: none !important; }
+body { margin: 0; background: #fff; color: var(--ink); font: 16px/1.5 "Schibsted Grotesk", system-ui, sans-serif;  -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration-thickness: 1px; text-underline-offset: 4px; }
+:focus-visible { outline: 3px solid var(--ink); outline-offset: 3px; }
+.band { padding-inline: max(20px, (100% - 1160px) / 2); }
+header { background: linear-gradient(#f3a24a, var(--coat)); padding-block: 26px 44px; }
+nav { display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 15px; font-weight: 500; }
+nav a { padding: 8px 0; }
+nav button { font: inherit; font-weight: 700; min-height: 44px; padding: 0 20px; border: 0; border-radius: 99px; background: var(--ink); color: #fff; cursor: pointer; }
+h1 { margin: 34px 0 0; font-size: clamp(34px, 5vw, 60px); line-height: 1.02; letter-spacing: -.03em; max-width: 17ch; }
+.top { margin: 38px 0 0; display: grid; grid-template-columns: repeat(4, 1fr); gap: 24px; }
+.top dt { font-weight: 500; font-size: 15px; }
+.top dd { margin: 0; font-size: clamp(30px, 3.6vw, 46px); line-height: 1.1; font-weight: 700; letter-spacing: -.03em; }
+.top small { display: block; font-size: 14px; font-weight: 500; letter-spacing: 0; line-height: 1.5; }
+.note { background: var(--bad); color: #fff; padding-block: 14px; font-weight: 500; }
+.note.off { background: var(--ink); }
+main { padding-block: 52px 64px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: 56px clamp(32px, 6vw, 88px); }
+h2 { margin: 0 0 4px; font-size: 24px; letter-spacing: -.02em; line-height: 1.2; }
+.why { margin: 0 0 22px; color: var(--soft); font-size: 15px; max-width: 52ch; }
+.row { display: grid; grid-template-columns: 92px 1fr 72px; gap: 14px; align-items: center; padding: 7px 0; font-size: 15px; }
+.row b { text-align: right; }
+.track { height: 20px; background: #f6f1ed; border-radius: 4px; overflow: hidden; }
+.track i { display: block; height: 100%; width: 0; background: var(--coat); border-radius: 4px; transition: width .5s; }
+.track i.dark { background: var(--ink); }
+.drift { margin: 0; display: grid; grid-template-columns: 1fr auto; border-top: 2px solid var(--ink); }
+.drift dt, .drift dd { margin: 0; padding: 11px 0; border-bottom: 1px solid var(--line); }
+.drift dd { font-weight: 700; text-align: right; }
+section.log { margin-top: 60px; }
+table { width: 100%; border-collapse: collapse; }
+th, td { text-align: left; padding: 11px 12px 11px 0; border-bottom: 1px solid var(--line); }
+th { font-size: 14px; font-weight: 500; color: var(--soft); border-bottom: 2px solid var(--ink); }
+th:nth-child(n+3), td:nth-child(n+3) { text-align: right; padding-right: 0; }
+td:nth-child(2) { font-weight: 700; }
+td i { display: inline-block; width: 11px; height: 11px; border-radius: 50%; margin-right: 9px; background: var(--ink); }
+td i.cat { background: var(--coat); }
+.empty { padding: 34px 0; color: var(--soft); }
+footer { margin-top: 26px; color: var(--soft); font-size: 14px; }
+@media (max-width: 800px) { .pair { grid-template-columns: 1fr; } .top { grid-template-columns: 1fr 1fr; } table { font-size: 14px; } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
 </head>
 <body>
-    <div class="preloader" id="preloader" role="status" aria-label="Loading dashboard">
-        <div class="preloader__content">
-            <div class="preloader__label">LOADING METRICS</div>
-            <div class="preloader__bar-track"><div class="preloader__bar-fill" id="preloader-bar"></div></div>
-            <div class="preloader__percent" id="preloader-percent">0%</div>
-        </div>
-    </div>
-    <div class="bg-grid" aria-hidden="true"></div>
-    <main class="app" id="app">
-        <div class="topbar">
-            <div class="topbar__left">
-                <div class="topbar__eyebrow">MODEL MONITORING</div>
-                <h1 class="topbar__title">DASHBOARD</h1>
-                <a href="/" class="nav-back" id="link-home">Back to Classifier</a>
-            </div>
-            <div class="topbar__right">
-                <div class="status-pill">
-                    <div class="status-pill__dot"></div>
-                    <span>LIVE</span>
-                </div>
-                <button class="btn-refresh" type="button" id="refresh-btn" aria-label="Refresh dashboard data">⟳ REFRESH</button>
-            </div>
-        </div>
-        <div class="drift-alert" id="drift-alert">
-            <span class="drift-alert__icon">⚠</span>
-            <span><strong>DATA DRIFT DETECTED</strong> — Input distribution has shifted significantly</span>
-        </div>
-        <div class="cards-grid">
-            <div class="metric-card metric-card--accent">
-                <div class="metric-card__label">Total Predictions</div>
-                <div class="metric-card__value" id="total-predictions">—</div>
-                <div class="metric-card__sub" id="uptime">Uptime: —</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-card__label">Cat Ratio</div>
-                <div class="metric-card__value" id="cat-ratio">—</div>
-                <div class="metric-card__sub" id="cat-count">— cats / — non-cats</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-card__label">Avg Latency</div>
-                <div class="metric-card__value" id="avg-latency">—</div>
-                <div class="metric-card__sub" id="p95-latency">P95: —</div>
-            </div>
-            <div class="metric-card">
-                <div class="metric-card__label">Error Rate</div>
-                <div class="metric-card__value" id="error-rate">—</div>
-                <div class="metric-card__sub" id="error-count">— errors</div>
-            </div>
-        </div>
-        <div class="chart-section">
-            <div class="chart-box">
-                <div class="chart-box__header"><div class="chart-box__title">Confidence Distribution</div></div>
-                <div class="chart-box__body"><canvas id="confidence-chart"></canvas></div>
-            </div>
-            <div class="chart-box">
-                <div class="chart-box__header"><div class="chart-box__title">Prediction Breakdown</div></div>
-                <div class="chart-box__body"><canvas id="prediction-chart"></canvas></div>
-            </div>
-        </div>
-        <div class="latency-section">
-            <div class="latency-section__title">Latency Percentiles</div>
-            <div class="latency-bar"><span class="latency-bar__label">P50</span><div class="latency-bar__track"><div class="latency-bar__fill latency-bar__fill--green" id="p50-bar" style="width: 0%"></div></div><span class="latency-bar__value" id="p50-value">—</span></div>
-            <div class="latency-bar"><span class="latency-bar__label">P95</span><div class="latency-bar__track"><div class="latency-bar__fill latency-bar__fill--amber" id="p95-bar" style="width: 0%"></div></div><span class="latency-bar__value" id="p95-value">—</span></div>
-            <div class="latency-bar"><span class="latency-bar__label">P99</span><div class="latency-bar__track"><div class="latency-bar__fill" id="p99-bar" style="width: 0%"></div></div><span class="latency-bar__value" id="p99-value">—</span></div>
-        </div>
-        <div class="drift-section">
-            <div class="drift-section__title">Data Drift Monitor</div>
-            <div class="drift-grid">
-                <div class="drift-stat"><div class="drift-stat__label">Baseline Mean</div><div class="drift-stat__value" id="baseline-mean">—</div></div>
-                <div class="drift-stat"><div class="drift-stat__label">Current Mean</div><div class="drift-stat__value" id="current-mean">—</div></div>
-                <div class="drift-stat"><div class="drift-stat__label">Drift Score</div><div class="drift-stat__value" id="drift-score">—</div></div>
-                <div class="drift-stat drift-stat--ok" id="drift-status-box"><div class="drift-stat__label">Status</div><div class="drift-stat__value" id="drift-status">—</div></div>
-            </div>
-        </div>
-        <div class="table-section">
-            <div class="table-section__title">Recent Predictions</div>
-            <table>
-                <thead><tr><th>Time</th><th>Prediction</th><th>Confidence</th><th>Latency</th></tr></thead>
-                <tbody id="predictions-table"><tr><td colspan="5"><div class="empty-state">NO PREDICTIONS YET</div></td></tr></tbody>
-            </table>
-        </div>
-        <div class="footer-bar">
-            <span class="footer-bar__text">4-LAYER NN · 12288 INPUTS · BUILT FROM SCRATCH</span>
-            <span class="footer-bar__text" id="last-updated">LAST UPDATED: —</span>
-        </div>
-    </main>
-    <script>
-    (function() {
-        var preloader = document.getElementById('preloader');
-        var preloaderBar = document.getElementById('preloader-bar');
-        var preloaderPercent = document.getElementById('preloader-percent');
-        var app = document.getElementById('app');
-        var refreshBtn = document.getElementById('refresh-btn');
-        var progress = 0;
-        var preloadInterval = setInterval(function() {
-            progress += Math.random() * 18 + 7;
-            if (progress >= 100) { progress = 100; clearInterval(preloadInterval); preloaderBar.style.width = '100%'; preloaderPercent.textContent = '100%'; setTimeout(function() { preloader.classList.add('hidden'); app.classList.add('visible'); }, 300); }
-            preloaderBar.style.width = progress + '%'; preloaderPercent.textContent = Math.round(progress) + '%';
-        }, 70);
-        var confidenceChart, predictionChart;
-        function initCharts() {
-            var baseOptions = { responsive: true, maintainAspectRatio: false, plugins: { legend: { labels: { color: '#999', font: { family: "'JetBrains Mono', monospace", size: 10 }, padding: 16 } } } };
-            var confCtx = document.getElementById('confidence-chart').getContext('2d');
-            confidenceChart = new Chart(confCtx, {
-                type: 'bar',
-                data: { labels: ['0.5–0.6', '0.6–0.7', '0.7–0.8', '0.8–0.9', '0.9–1.0'], datasets: [{ label: 'Predictions', data: [0,0,0,0,0], backgroundColor: '#ff3b30', borderColor: '#ff3b30', borderWidth: 0, borderRadius: 0 }] },
-                options: Object.assign({}, baseOptions, { scales: { x: { ticks: { color: '#555', font: { family: "'JetBrains Mono', monospace", size: 9 } }, grid: { color: '#2a2a2a' } }, y: { ticks: { color: '#555', font: { family: "'JetBrains Mono', monospace", size: 9 } }, grid: { color: '#2a2a2a' }, beginAtZero: true } } })
-            });
-            var predCtx = document.getElementById('prediction-chart').getContext('2d');
-            predictionChart = new Chart(predCtx, {
-                type: 'doughnut',
-                data: { labels: ['CAT', 'NOT CAT'], datasets: [{ data: [0,0], backgroundColor: ['#22c55e', '#ff3b30'], borderColor: '#1a1a1a', borderWidth: 3, hoverBorderColor: '#fafafa' }] },
-                options: Object.assign({}, baseOptions, { cutout: '55%' })
-            });
-        }
-        function formatUptime(s) { if (s < 60) return Math.round(s) + 's'; if (s < 3600) return Math.round(s/60) + 'm ' + Math.round(s%60) + 's'; var h = Math.floor(s/3600); var m = Math.floor((s%3600)/60); return h + 'h ' + m + 'm'; }
-        function formatTime(iso) { var d = new Date(iso); return d.toLocaleTimeString(); }
-        var API_BASE = window.location.origin;
-        if (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1') {
-            if (window.location.port !== '8080') { API_BASE = window.location.origin.replace(/:\d+$/, '') + ':8080'; }
-        }
-        document.getElementById('link-home').href = API_BASE + '/';
-        function refreshData() {
-            fetch(API_BASE + '/api/monitor/report')
-                .then(function(r) { if (!r.ok) throw new Error('API error'); return r.json(); })
-                .then(function(data) {
-                    document.getElementById('total-predictions').textContent = data.summary.total_predictions;
-                    document.getElementById('uptime').textContent = 'Uptime: ' + formatUptime(data.summary.uptime_seconds);
-                    document.getElementById('cat-ratio').textContent = (data.summary.cat_ratio * 100).toFixed(1) + '%';
-                    document.getElementById('cat-count').textContent = data.summary.cat_predictions + ' cats / ' + data.summary.non_cat_predictions + ' non-cats';
-                    document.getElementById('avg-latency').textContent = data.performance.avg_latency_ms + 'ms';
-                    document.getElementById('p95-latency').textContent = 'P95: ' + data.performance.p95_latency_ms + 'ms';
-                    document.getElementById('error-rate').textContent = (data.summary.error_rate * 100).toFixed(2) + '%';
-                    document.getElementById('error-count').textContent = data.summary.error_count + ' errors';
-                    var conf = data.confidence_distribution;
-                    confidenceChart.data.datasets[0].data = [conf['0.5-0.6'], conf['0.6-0.7'], conf['0.7-0.8'], conf['0.8-0.9'], conf['0.9-1.0']];
-                    confidenceChart.update('none');
-                    predictionChart.data.datasets[0].data = [data.summary.cat_predictions, data.summary.non_cat_predictions];
-                    predictionChart.update('none');
-                    var maxLat = Math.max(data.performance.p99_latency_ms, 100, data.performance.p95_latency_ms, data.performance.p50_latency_ms);
-                    document.getElementById('p50-bar').style.width = (data.performance.p50_latency_ms / maxLat * 100) + '%';
-                    document.getElementById('p95-bar').style.width = (data.performance.p95_latency_ms / maxLat * 100) + '%';
-                    document.getElementById('p99-bar').style.width = (data.performance.p99_latency_ms / maxLat * 100) + '%';
-                    document.getElementById('p50-value').textContent = data.performance.p50_latency_ms + 'ms';
-                    document.getElementById('p95-value').textContent = data.performance.p95_latency_ms + 'ms';
-                    document.getElementById('p99-value').textContent = data.performance.p99_latency_ms + 'ms';
-                    document.getElementById('baseline-mean').textContent = data.drift.baseline_mean !== null ? data.drift.baseline_mean : 'Collecting...';
-                    document.getElementById('current-mean').textContent = data.drift.current_mean !== null ? data.drift.current_mean : '—';
-                    document.getElementById('drift-score').textContent = data.drift.drift_score !== null ? data.drift.drift_score : '—';
-                    document.getElementById('drift-status').textContent = data.drift.drift_alert ? '⚠ ALERT' : '✓ NORMAL';
-                    var statusBox = document.getElementById('drift-status-box');
-                    statusBox.className = 'drift-stat ' + (data.drift.drift_alert ? 'drift-stat--alert' : 'drift-stat--ok');
-                    document.getElementById('drift-alert').classList.toggle('visible', data.drift.drift_alert);
-                    var tbody = document.getElementById('predictions-table');
-                    tbody.innerHTML = '';
-                    if (data.recent_predictions.length === 0) {
-                        var tr = document.createElement('tr');
-                        var td = document.createElement('td');
-                        td.colSpan = 4;
-                        td.innerHTML = '<div class=\"empty-state\">NO PREDICTIONS YET</div>';
-                        tr.appendChild(td);
-                        tbody.appendChild(tr);
-                    } else {
-                        data.recent_predictions.forEach(function(p) {
-                            var tr = document.createElement('tr');
-                            var td1 = document.createElement('td'); td1.textContent = formatTime(p.timestamp);
-                            var td3 = document.createElement('td'); td3.innerHTML = '<span class=\"badge badge--' + p.prediction + '\">' + p.prediction + '</span>';
-                            var td4 = document.createElement('td'); td4.textContent = (p.confidence * 100).toFixed(1) + '%';
-                            var td5 = document.createElement('td'); td5.textContent = p.latency_ms + 'ms';
-                            tr.appendChild(td1); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
-                            tbody.appendChild(tr);
-                        });
-                    }
-                    document.getElementById('last-updated').textContent = 'LAST UPDATED: ' + new Date().toLocaleTimeString();
-                })
-                .catch(function(err) { console.error('Dashboard refresh failed:', err); });
-        }
-        initCharts();
-        refreshData();
-        setInterval(refreshData, 5000);
-        refreshBtn.addEventListener('click', refreshData);
-    })();
-    </script>
+<header class="band">
+  <nav><a href="/" id="link-home">Back to the classifier</a><button type="button" id="refresh">Refresh</button></nav>
+  <h1>How the cat network is doing</h1>
+  <dl class="top">
+    <div><dt>Photos checked</dt><dd id="total">–</dd><small id="uptime">&nbsp;</small></div>
+    <div><dt>Were cats</dt><dd id="ratio">–</dd><small id="counts">&nbsp;</small></div>
+    <div><dt>Average answer time</dt><dd id="avg">–</dd><small id="p95top">&nbsp;</small></div>
+    <div><dt>Failed</dt><dd id="failed">–</dd><small id="errors">&nbsp;</small></div>
+  </dl>
+</header>
+<p class="band note" id="drift-note" role="alert" style="margin:0" hidden>Recent photos look different from the first ones. Predictions may be less reliable.</p>
+<p class="band note off" id="offline" role="alert" style="margin:0" hidden></p>
+<main class="band">
+  <div class="pair">
+    <section>
+      <h2>How sure it was</h2>
+      <p class="why">Photos by confidence. A coin toss is 50%.</p>
+      <div id="confidence"></div>
+    </section>
+    <section>
+      <h2>How long people waited</h2>
+      <p class="why">The time that 50, 95 and 99 in 100 photos were answered within.</p>
+      <div id="latency"></div>
+    </section>
+    <section>
+      <h2>What it answered</h2>
+      <p class="why">All predictions since the server started.</p>
+      <div id="answers"></div>
+    </section>
+    <section>
+      <h2>Are the photos changing?</h2>
+      <p class="why">Compares average brightness now with the first photos received.</p>
+      <dl class="drift">
+        <dt>First photos</dt><dd id="baseline">–</dd>
+        <dt>Recent photos</dt><dd id="current">–</dd>
+        <dt>Drift score</dt><dd id="score">–</dd>
+        <dt>Verdict</dt><dd id="status">–</dd>
+      </dl>
+    </section>
+  </div>
+  <section class="log">
+    <h2>Latest predictions</h2>
+    <p class="why">Photos and file names are never recorded.</p>
+    <table>
+      <thead><tr><th>Time</th><th>Answer</th><th>Confidence</th><th>Took</th></tr></thead>
+      <tbody id="log"></tbody>
+    </table>
+    <p class="empty" id="empty">No photos yet. The first one will appear here.</p>
+  </section>
+  <footer id="updated">&nbsp;</footer>
+</main>
+<script>
+(() => {
+  const $ = id => document.getElementById(id);
+  const API = location.protocol === 'file:' || location.port === '5500' ? 'http://localhost:8080' : '';
+  $('link-home').href = API + '/';
+  const text = (id, v) => { $(id).textContent = v; };
+  const ms = v => Math.round(v) + ' ms', pct = (v, d = 0) => (v * 100).toFixed(d) + '%';
+  const plural = (n, one, many = one + 's') => `${n} ${n === 1 ? one : many}`;
+  function age(s) {
+    const m = Math.floor(s / 60), h = Math.floor(m / 60);
+    return h ? `${h} h ${m % 60} min` : m ? `${m} min` : `${Math.round(s)} s`;
+  }
+  // rows: [label, value, shown, dark]. Bars are kept between refreshes so they glide.
+  function bars(host, rows) {
+    const max = Math.max(...rows.map(r => r[1]), 1e-9);
+    rows.forEach(([label, value, shown, dark], i) => {
+      let row = host.children[i];
+      if (!row) {
+        row = document.createElement('div'); row.className = 'row';
+        row.append(document.createElement('span'), document.createElement('div'), document.createElement('b'));
+        row.children[1].className = 'track'; row.children[1].append(document.createElement('i'));
+        if (dark) row.querySelector('i').className = 'dark';
+        host.append(row);
+      }
+      row.children[0].textContent = label; row.children[2].textContent = shown;
+      row.querySelector('i').style.width = value / max * 100 + '%';
+    });
+  }
+  function draw(d) {
+    const s = d.summary, p = d.performance, c = d.confidence_distribution, f = d.drift;
+    text('total', s.total_predictions); text('uptime', 'in the last ' + age(s.uptime_seconds));
+    text('ratio', pct(s.cat_ratio)); text('counts', `${plural(s.cat_predictions, 'cat')}, ${s.non_cat_predictions} without`);
+    text('avg', ms(p.avg_latency_ms)); text('p95top', `95 in 100 within ${ms(p.p95_latency_ms)}`);
+    text('failed', pct(s.error_rate, 1)); text('errors', plural(s.error_count, 'error'));
+    bars($('confidence'), ['0.9-1.0', '0.8-0.9', '0.7-0.8', '0.6-0.7', '0.5-0.6'].map(k =>
+      [k.split('-').map(x => Math.round(x * 100)).join('–') + '%', c[k] || 0, c[k] || 0]));
+    bars($('latency'), [[50, p.p50_latency_ms], [95, p.p95_latency_ms], [99, p.p99_latency_ms]].map(([n, v]) => [`${n} in 100`, v, ms(v)]));
+    bars($('answers'), [['Cat', s.cat_predictions, s.cat_predictions], ['Not a cat', s.non_cat_predictions, s.non_cat_predictions, true]]);
+    text('baseline', f.baseline_mean ?? 'Still collecting'); text('current', f.current_mean ?? '–'); text('score', f.drift_score ?? '–');
+    text('status', f.drift_alert ? 'Changed' : f.baseline_mean === null ? 'Too early to say' : 'Steady');
+    $('drift-note').hidden = !f.drift_alert;
+    $('empty').hidden = d.recent_predictions.length > 0;
+    $('log').replaceChildren(...d.recent_predictions.map(r => {
+      const tr = document.createElement('tr'), cat = r.prediction === 'cat';
+      for (const v of [new Date(r.timestamp).toLocaleTimeString(), cat ? 'Cat' : 'Not a cat', pct(r.confidence, 1), ms(r.latency_ms)]) tr.insertCell().textContent = v;
+      const dot = document.createElement('i'); if (cat) dot.className = 'cat';
+      tr.cells[1].prepend(dot);
+      return tr;
+    }));
+    text('updated', 'Updated ' + new Date().toLocaleTimeString() + '. Refreshes every 5 seconds.');
+  }
+  async function refresh() {
+    try {
+      const res = await fetch(API + '/api/monitor/report');
+      if (!res.ok) throw new Error(res.status === 403 ? 'These figures are private on this server.' : 'The server could not send its figures. Trying again shortly.');
+      draw(await res.json()); $('offline').hidden = true;
+    } catch (e) {
+      text('offline', e instanceof TypeError ? 'Cannot reach the server. Trying again shortly.' : e.message);
+      $('offline').hidden = false;
+    }
+  }
+  $('refresh').onclick = refresh;
+  refresh(); setInterval(refresh, 5000);
+})();
+</script>
 </body>
 </html>
