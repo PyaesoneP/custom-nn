@@ -724,8 +724,11 @@ def cnn_backward(AL, Y, caches, architecture):
 
         elif lt == "conv":
             dA, dW, db = conv2d_backward(dA, cache)
-            grads[f"{name}_W"] = dW
-            grads[f"{name}_b"] = db
+            # The cost is a batch mean. linear_backward already divides by m;
+            # without this, conv gradients were m times too large.
+            m = AL.shape[1]
+            grads[f"{name}_W"] = dW / m
+            grads[f"{name}_b"] = db / m
 
         elif lt == "dropout":
             dA = dropout_backward(dA, cache)

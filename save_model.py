@@ -9,42 +9,39 @@ Usage:
         save_model(parameters, architecture)
 """
 
-import pickle
+import json
 from pathlib import Path
 
+import numpy as np
 
-def save_model(parameters, architecture, path="model/parameters.pkl"):
-    """Save trained parameters and architecture to disk."""
-    Path(path).parent.mkdir(exist_ok=True)
+MODEL_PATH = "model/parameters.npz"
+_ARCHITECTURE_KEY = "__architecture__"
 
-    bundle = (parameters, architecture)
-    with open(path, "wb") as f:
-        pickle.dump(bundle, f)
 
+def save_model(parameters, architecture, path=MODEL_PATH):
+    """Save parameters and architecture as plain arrays plus JSON (no pickle)."""
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    np.savez_compressed(
+        path, **parameters, **{_ARCHITECTURE_KEY: np.array(json.dumps(architecture))}
+    )
     print(f"Model saved to {path}")
     _print_params(parameters)
 
 
-def load_model(path="model/parameters.pkl"):
+def load_model(path=MODEL_PATH):
     """
-    Load model from disk.
+    Load a model. Unlike a pickle, the file cannot run code when opened.
 
     Returns
     -------
     parameters : dict
     architecture : list of layer-spec dicts
     """
-    with open(path, "rb") as f:
-        data = pickle.load(f)
-
-    if isinstance(data, tuple) and len(data) == 2:
-        parameters, architecture = data
-    else:
-        raise RuntimeError(
-            "Old model format detected (DNN parameters only). "
-            "Please retrain the CNN model."
-        )
-
+    with np.load(path, allow_pickle=False) as data:
+        if _ARCHITECTURE_KEY not in data:
+            raise RuntimeError(f"{path} has no architecture. Re-save it with save_model().")
+        architecture = json.loads(data[_ARCHITECTURE_KEY].item())
+        parameters = {k: data[k] for k in data.files if k != _ARCHITECTURE_KEY}
     return parameters, architecture
 
 

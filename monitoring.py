@@ -9,11 +9,13 @@ from dataclasses import dataclass, asdict
 from typing import Optional
 import numpy as np
 
+# A window average moves far less than one image does, so one deviation is large.
+DRIFT_ALERT = 1.0
+
 
 @dataclass
 class PredictionLog:
     timestamp: str
-    filename: str
     prediction: str
     confidence: float
     latency_ms: float
@@ -61,7 +63,6 @@ class ModelMonitor:
     
     def log_prediction(
         self, 
-        filename: str, 
         prediction: str, 
         confidence: float, 
         latency_ms: float,
@@ -75,7 +76,6 @@ class ModelMonitor:
         
         log_entry = PredictionLog(
             timestamp=datetime.now().isoformat(),
-            filename=filename,
             prediction=prediction,
             confidence=confidence,
             latency_ms=round(latency_ms, 2),
@@ -126,13 +126,16 @@ class ModelMonitor:
     def _set_baseline(self):
         """Set baseline statistics for drift detection."""
         self.baseline_mean = np.mean(list(self.input_means))
-        self.baseline_std = np.mean(list(self.input_stds))
+        # Spread *between* images. The contrast within one image is far larger
+        # and made the alert practically unreachable.
+        self.baseline_std = np.std(list(self.input_means))
         self.baseline_set = True
     
     def get_drift_score(self) -> Optional[float]:
         """
         Calculate drift score comparing recent inputs to baseline.
-        Returns z-score of recent mean vs baseline.
+        Returns how far the recent mean has moved, in standard deviations of
+        single-image brightness.
         """
         if not self.baseline_set or len(self.input_means) < 10:
             return None
@@ -191,7 +194,7 @@ class ModelMonitor:
             "baseline_std": round(self.baseline_std, 4) if self.baseline_std else None,
             "current_mean": round(np.mean(list(self.input_means)[-50:]), 4) if self.input_means else None,
             "drift_score": drift_score,
-            "drift_alert": drift_score is not None and drift_score > 2.0
+            "drift_alert": drift_score is not None and drift_score > DRIFT_ALERT
         }
     
     def get_recent_predictions(self, n: int = 20) -> list:

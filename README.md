@@ -406,10 +406,11 @@ After four iterations of regularisation, the training accuracy remains pinned at
 ├── Dockerfile          # Non-root container with HEALTHCHECK
 ├── .dockerignore
 ├── requirements.txt
+├── tests/              # Gradient checks and API tests
 ├── datasets/           # Training/test data (HDF5)
 ├── logs/               # Prediction log (JSONL)
 └── model/
-└── parameters.pkl  # Trained model weights
+└── parameters.npz  # Trained model weights
 
 ```
 
@@ -435,6 +436,13 @@ Open `http://localhost:8080`
 ```bash
 docker build -t cat-classifier .
 docker run -p 8080:8080 cat-classifier
+```
+
+### Run the tests
+
+```bash
+pip install -r requirements-dev.txt
+pytest
 ```
 
 ## Deployment
@@ -474,6 +482,8 @@ docker push yourusername/cat-classifier:latest
 | GET | `/api/monitor/recent` | Recent predictions |
 
 > Rate limit: 30 POST requests per 60 seconds per IP (returns `429`). File limit: 5 MB (returns `413`).
+>
+> Monitoring endpoints are public unless `MONITORING_TOKEN` is set; the dashboard page then needs a proxy that adds the `X-Monitoring-Token` header. Uploaded file names are never recorded.
 
 ## Results
 

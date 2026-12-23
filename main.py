@@ -3,24 +3,33 @@
 import io
 import os
 import time
-import pickle
 import secrets
+from contextlib import asynccontextmanager
 from pathlib import Path
-from collections import deque
+from collections import OrderedDict, deque
 
 import numpy as np
-from fastapi import FastAPI, File, UploadFile, HTTPException, Request
+from fastapi import FastAPI, File, UploadFile, HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, Response
 from PIL import Image
 
 from inference import predict
 from monitoring import monitor
+from save_model import load_model as read_model
 
 # Load model parameters on startup
-MODEL_PATH = Path("model/parameters.pkl")
+MODEL_PATH = Path("model/parameters.npz")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    load_model()
+    yield
+
 
 app = FastAPI(
+    lifespan=lifespan,
     title="Cat Classifier API",
     description="A CNN that classifies images as cat or non-cat. Built from scratch with NumPy.",
     version="2.0.0"
@@ -41,15 +50,28 @@ architecture = None
 # --- Security: Rate Limiting (in-memory, per-IP) ---
 RATE_WINDOW = 60       # seconds
 RATE_MAX = 30           # max requests per window per IP
-_rate_store = {}        # IP → deque of timestamps
+RATE_MAX_CLIENTS = 10_000   # bounds memory; the least recently seen is dropped
+_rate_store = OrderedDict()  # IP → deque of timestamps
+
+# Proxies that append to X-Forwarded-For. Cloud Run (which sets K_SERVICE) adds
+# one; without this every visitor would share the proxy's address and limit.
+TRUSTED_PROXY_HOPS = int(os.getenv("TRUSTED_PROXY_HOPS", "1" if os.getenv("K_SERVICE") else "0"))
+
+def _client_ip(request: Request) -> str:
+    """Client address. Entries left of our own proxies' are caller-supplied."""
+    if TRUSTED_PROXY_HOPS > 0:
+        hops = [h.strip() for h in request.headers.get("x-forwarded-for", "").split(",") if h.strip()]
+        if len(hops) >= TRUSTED_PROXY_HOPS:
+            return hops[-TRUSTED_PROXY_HOPS]
+    return request.client.host if request.client else "unknown"
 
 def _check_rate(client_ip: str) -> bool:
     """Return True if request is within rate limit, False if exceeded."""
-    now = time.time()
-    if client_ip not in _rate_store:
-        _rate_store[client_ip] = deque()
-    window = _rate_store[client_ip]
-    # Purge old entries
+    now = time.monotonic()
+    window = _rate_store.setdefault(client_ip, deque())
+    _rate_store.move_to_end(client_ip)
+    while len(_rate_store) > RATE_MAX_CLIENTS:
+        _rate_store.popitem(last=False)
     while window and now - window[0] > RATE_WINDOW:
         window.popleft()
     if len(window) >= RATE_MAX:
@@ -59,41 +81,37 @@ def _check_rate(client_ip: str) -> bool:
 
 # --- Security: File Size Limit ---
 MAX_FILE_SIZE = 5 * 1024 * 1024  # 5 MB
+MAX_PIXELS = 25_000_000           # a small file can still decode to a huge image
 
 # --- Security: Optional Monitoring Auth ---
 MONITORING_TOKEN = os.getenv("MONITORING_TOKEN", None)
 
 def _check_monitoring_auth(request: Request):
-    """If MONITORING_TOKEN is set, require it in X-Monitoring-Token header."""
+    """If MONITORING_TOKEN is set, require it in X-Monitoring-Token header.
+
+    Without a token the figures are public, so they hold nothing a visitor
+    supplied: file names in particular are never recorded.
+    """
     if MONITORING_TOKEN:
         token = request.headers.get("X-Monitoring-Token", "")
-        if not secrets.compare_digest(token, MONITORING_TOKEN):
+        if not secrets.compare_digest(token.encode(), MONITORING_TOKEN.encode()):
             raise HTTPException(status_code=403, detail="Forbidden")
 
 # --- Security: Magic Bytes for Image Validation ---
-JPEG_MAGIC = {b'\xff\xd8\xff'}
-PNG_MAGIC  = {b'\x89PNG\r\n\x1a\n'}
+JPEG_MAGIC = b'\xff\xd8\xff'
+PNG_MAGIC  = b'\x89PNG\r\n\x1a\n'
 
 def _validate_image_magic(header: bytes) -> bool:
     """Check file header against known image magic bytes."""
-    return header[:3] in JPEG_MAGIC or header[:8] == b'\x89PNG\r\n\x1a\n'
+    return header.startswith((JPEG_MAGIC, PNG_MAGIC))
 
 
-@app.on_event("startup")
 def load_model():
     global parameters, architecture
     if not MODEL_PATH.exists():
         raise RuntimeError(f"Model not found at {MODEL_PATH}. Run save_model.py first.")
     
-    with open(MODEL_PATH, "rb") as f:
-        data = pickle.load(f)
-
-    if isinstance(data, tuple) and len(data) == 2:
-        parameters, architecture = data
-    else:
-        raise RuntimeError(
-            "Old DNN model detected. Please retrain with the CNN notebook."
-        )
+    parameters, architecture = read_model(MODEL_PATH)
 
     # Count trainable layers for logging
     n_layers = sum(1 for l in architecture if l["type"] in ("conv", "dense"))
@@ -154,6 +172,17 @@ def favicon():
     return Response(status_code=204)
 
 
+def _classify(contents: bytes):
+    """Decode, resize and classify one image."""
+    image = Image.open(io.BytesIO(contents))
+    if image.width * image.height > MAX_PIXELS:      # known before decoding
+        raise HTTPException(status_code=413, detail="Image dimensions are too large.")
+    image = image.convert("RGB").resize((64, 64))
+    img_batch = (np.array(image) / 255.0)[np.newaxis, ...]   # (1, 64, 64, 3)
+    prediction, confidence = predict(img_batch, parameters, architecture)
+    return img_batch, prediction, confidence
+
+
 @app.post("/predict")
 async def predict_image(request: Request, file: UploadFile = File(...)):
     """
@@ -163,12 +192,11 @@ async def predict_image(request: Request, file: UploadFile = File(...)):
     Returns: prediction (cat/non-cat), confidence score
     """
     # Rate limit check
-    client_ip = request.client.host if request.client else "unknown"
-    if not _check_rate(client_ip):
+    if not _check_rate(_client_ip(request)):
         raise HTTPException(status_code=429, detail="Too many requests. Try again later.")
 
     # Read file (with size cap)
-    contents = await file.read()
+    contents = await file.read(MAX_FILE_SIZE + 1)
     if len(contents) > MAX_FILE_SIZE:
         raise HTTPException(status_code=413, detail="File too large. Maximum size is 5 MB.")
     if len(contents) == 0:
@@ -181,16 +209,9 @@ async def predict_image(request: Request, file: UploadFile = File(...)):
     start_time = time.time()
 
     try:
-        # Preprocess image
-        image = Image.open(io.BytesIO(contents)).convert("RGB")
-        image = image.resize((64, 64))
-
-        # Convert to numpy array and normalize — keep 4-D shape for CNN
-        img_array = np.array(image) / 255.0           # (64, 64, 3)
-        img_batch = img_array[np.newaxis, ...]         # (1, 64, 64, 3)
-
-        # Predict
-        prediction, confidence = predict(img_batch, parameters, architecture)
+        # Off the event loop: a prediction is CPU work and would stall every
+        # other request, health checks included.
+        img_batch, prediction, confidence = await run_in_threadpool(_classify, contents)
         label = "cat" if prediction == 1 else "non-cat"
 
         # Calculate latency
@@ -198,7 +219,6 @@ async def predict_image(request: Request, file: UploadFile = File(...)):
 
         # Log to monitor
         monitor.log_prediction(
-            filename=file.filename or "unknown",
             prediction=label,
             confidence=confidence,
             latency_ms=latency_ms,
@@ -250,7 +270,7 @@ def get_drift(request: Request):
 
 
 @app.get("/api/monitor/recent")
-def get_recent(request: Request, n: int = 20):
+def get_recent(request: Request, n: int = Query(20, ge=1, le=100)):
     """Get recent predictions."""
     _check_monitoring_auth(request)
     return monitor.get_recent_predictions(n)
