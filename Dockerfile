@@ -14,6 +14,7 @@ COPY utils.py .
 COPY inference.py .
 COPY main.py .
 COPY monitoring.py .
+COPY save_model.py .
 COPY index.html .
 COPY dashboard.html .
 COPY model/ ./model/
@@ -30,7 +31,7 @@ EXPOSE ${PORT}
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD python3 -c "import urllib.request; urllib.request.urlopen('http://localhost:' + ('${PORT}' or '8080') + '/health')"
+    CMD python3 -c "import os, urllib.request; urllib.request.urlopen('http://localhost:' + os.environ['PORT'] + '/health')"
 
 # Run the application - use shell form to expand $PORT
 CMD uvicorn main:app --host 0.0.0.0 --port $PORT

@@ -181,7 +181,7 @@
         <div class="table-section">
             <div class="table-section__title">Recent Predictions</div>
             <table>
-                <thead><tr><th>Time</th><th>File</th><th>Prediction</th><th>Confidence</th><th>Latency</th></tr></thead>
+                <thead><tr><th>Time</th><th>Prediction</th><th>Confidence</th><th>Latency</th></tr></thead>
                 <tbody id="predictions-table"><tr><td colspan="5"><div class="empty-state">NO PREDICTIONS YET</div></td></tr></tbody>
             </table>
         </div>
@@ -262,7 +262,7 @@
                     if (data.recent_predictions.length === 0) {
                         var tr = document.createElement('tr');
                         var td = document.createElement('td');
-                        td.colSpan = 5;
+                        td.colSpan = 4;
                         td.innerHTML = '<div class=\"empty-state\">NO PREDICTIONS YET</div>';
                         tr.appendChild(td);
                         tbody.appendChild(tr);
@@ -270,11 +270,10 @@
                         data.recent_predictions.forEach(function(p) {
                             var tr = document.createElement('tr');
                             var td1 = document.createElement('td'); td1.textContent = formatTime(p.timestamp);
-                            var td2 = document.createElement('td'); td2.textContent = p.filename;
                             var td3 = document.createElement('td'); td3.innerHTML = '<span class=\"badge badge--' + p.prediction + '\">' + p.prediction + '</span>';
                             var td4 = document.createElement('td'); td4.textContent = (p.confidence * 100).toFixed(1) + '%';
                             var td5 = document.createElement('td'); td5.textContent = p.latency_ms + 'ms';
-                            tr.appendChild(td1); tr.appendChild(td2); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
+                            tr.appendChild(td1); tr.appendChild(td3); tr.appendChild(td4); tr.appendChild(td5);
                             tbody.appendChild(tr);
                         });
                     }
